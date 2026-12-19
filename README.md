@@ -14,7 +14,7 @@ Application Flutter en français pour gérer le stock d'une droguerie sur une ta
 
 ## Inventaire PDF
 
-Dans **Import et export**, **Inventaire PDF** produit un document A4 : produits groupés par rayon, code-barres, quantité, prix d'achat unitaire HT, valeur HT, sous-totaux, récapitulatif, total et zone de signature. Le fichier peut être enregistré ou imprimé. Renseigner **Mon commerce** dans les paramètres pour afficher le nom, l'adresse et le SIRET. Les quantités sont celles du moment de l'export, quelle que soit la date choisie.
+Dans **Import et export**, **Inventaire PDF** produit un document A4 : produits groupés par rayon, code-barres, quantité, prix d'achat unitaire HT, valeur HT, sous-totaux, récapitulatif, total et zone de signature. Le fichier peut être enregistré ou imprimé. Le nom « Saint Roch Décoration » est affiché par défaut. L'adresse et le SIRET se renseignent dans **Paramètres**, **Mon commerce**. Les quantités sont celles du moment de l'export, quelle que soit la date choisie.
 
 ## Sauvegarde
 

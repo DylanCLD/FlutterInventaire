@@ -10,12 +10,15 @@ final _items = intMapStoreFactory.store('products');
 final _events = intMapStoreFactory.store('events');
 final _settings = StoreRef<String, Object?>.main();
 
+const defaultShopName = 'Saint Roch Décoration';
+
 /// Coordonnées imprimées en tête de l'inventaire PDF.
 typedef Shop = ({String name, String address, String siret});
 Shop _shop(Object? raw) {
   final m = raw is Map ? raw : const {};
   return (
-    name: '${m['name'] ?? ''}',
+    // Proposé tant qu'aucun nom n'a été enregistré dans les paramètres.
+    name: '${m['name'] ?? defaultShopName}',
     address: '${m['address'] ?? ''}',
     siret: '${m['siret'] ?? ''}',
   );
@@ -48,7 +51,7 @@ class Inventory extends ChangeNotifier {
   }) async {
     final db =
         database ??
-        await openDatabase(demo ? 'preview-droguerie' : 'inventory');
+        await openDatabase(demo ? 'preview-saint-roch' : 'inventory');
     final inv = Inventory._(db);
     if (demo && await _settings.record('initialized').get(db) == null) {
       await db.transaction((tx) async {
@@ -56,11 +59,6 @@ class Inventory extends ChangeNotifier {
           await _items.add(tx, p.toMap());
           await inv._log(tx, null, p);
         }
-        await _settings.record('shop').put(tx, {
-          'name': 'Droguerie du Centre',
-          'address': '12 rue de la République, 00000 Exemple',
-          'siret': '',
-        });
         await _settings.record('initialized').put(tx, true);
       });
     }

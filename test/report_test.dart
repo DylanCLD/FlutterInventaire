@@ -14,7 +14,7 @@ void main() {
   Future<Uint8List> pdf(List<Product> products) async => inventoryPdf((
     products: products,
     shop: (
-      name: 'Droguerie du Centre',
+      name: defaultShopName,
       address: '12 rue de la République, 00000 Exemple',
       siret: '000 000 000 00000',
     ),
@@ -91,6 +91,7 @@ void main() {
       database: await newDatabaseFactoryMemory().openDatabase('shop'),
     );
     addTearDown(data.db.close);
+    expect(data.shop.name, 'Saint Roch Décoration');
     await data.setShop((name: 'A', address: 'B', siret: 'C'));
     final copy = Backup.parse(await data.backup());
     await data.setShop((name: 'Z', address: '', siret: ''));
@@ -104,6 +105,9 @@ void main() {
       ),
     );
     expect(data.shop.name, 'A');
+    await data.setShop((name: '', address: '', siret: ''));
+    final reopened = await Inventory.open(database: data.db);
+    expect(reopened.shop.name, isEmpty);
     expect(data.products.values.single.pack, Pack.box);
     expect(data.summary.cost, 200);
     expect(data.summary.margin, 0);

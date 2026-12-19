@@ -353,12 +353,12 @@ class Sections extends StatelessWidget {
             ),
             entry(
               LucideIcons.info,
-              'Inventaire 1.2.0',
+              'Inventaire 1.2.1',
               isDemo ? 'Données de démonstration' : 'Version locale',
               tap: () => showLicensePage(
                 context: context,
                 applicationName: 'Inventaire',
-                applicationVersion: '1.2.0',
+                applicationVersion: '1.2.1',
               ),
             ),
           ],
