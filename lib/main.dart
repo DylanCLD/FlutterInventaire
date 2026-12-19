@@ -1,503 +1,377 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'widgets/add_product_button.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'data/catalogue.dart';
+import 'data/inventory.dart';
+import 'data/product.dart';
+import 'screens/barcode_scan_screen.dart';
+import 'screens/catalog.dart';
+import 'screens/product_form.dart';
+import 'screens/sections.dart';
+import 'ui.dart';
 import 'widgets/menu_lateral.dart';
 import 'widgets/product_detail_sheet.dart';
 import 'widgets/quantity_edit_sheet.dart';
-import 'widgets/confirm_delete_dialog.dart';
+import 'widgets/recall_notice.dart';
 
-import 'screens/add_product_manual.dart';
-import 'screens/edit_product_screen.dart';
-import 'screens/add_product_barcode.dart';
-import 'screens/barcode_scan_screen.dart';
-
-void main() => runApp(const InventaireApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (kIsWeb) {
+    MobileScannerPlatform.instance.setBarcodeLibraryScriptUrl(
+      'vendor/zxing.min.js',
+    );
+  }
+  runApp(const InventaireApp());
+}
 
 class InventaireApp extends StatelessWidget {
-  const InventaireApp({super.key});
-
+  const InventaireApp({super.key, this.data});
+  final Inventory? data;
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Inventaire',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
-        useMaterial3: true,
-      ),
-      home: const InventaireScreen(),
-    );
-  }
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'Inventaire',
+    theme: inventoryTheme(),
+    locale: const Locale('fr'),
+    supportedLocales: const [Locale('fr')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    home: data == null ? const Startup() : Home(data!),
+  );
 }
 
-class InventaireScreen extends StatefulWidget {
-  const InventaireScreen({super.key});
-
+class Startup extends StatefulWidget {
+  const Startup({super.key});
   @override
-  State<InventaireScreen> createState() => _InventaireScreenState();
+  State<Startup> createState() => _StartupState();
 }
 
-class _InventaireScreenState extends State<InventaireScreen> {
-  AppSection _current = AppSection.inventaire;
-
-  final List<Map<String, dynamic>> _produits = [
-    {
-      "nom": "Coca-Cola 33cl",
-      "marque": "Coca-Cola",
-      "prixVente": 1.50,
-      "prixAchat": 0.80,
-      "quantite": 18,
-      "categorie": "Boissons",
-      // "codeBarre": "1234567890123",
+class _StartupState extends State<Startup> {
+  Future<Inventory> opening = Inventory.open();
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: opening,
+    builder: (context, state) {
+      if (state.hasData) return Home(state.requireData);
+      return Scaffold(
+        body: Center(
+          child: state.hasError
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Impossible d’ouvrir l’inventaire local.'),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => opening = Inventory.open()),
+                      child: const Text('Réessayer'),
+                    ),
+                  ],
+                )
+              : const CircularProgressIndicator(),
+        ),
+      );
     },
-    {
-      "nom": "Kinder Bueno",
-      "marque": "Ferrero",
-      "prixVente": 1.80,
-      "prixAchat": 0.90,
-      "quantite": 24,
-      "categorie": "Snacks",
-      // "codeBarre": "2345678901234",
-    },
-    {
-      "nom": "Pepsi 50cl",
-      "marque": "Pepsi",
-      "prixVente": 1.60,
-      "prixAchat": 0.90,
-      "quantite": 5,
-      "categorie": "Boissons",
-      // "codeBarre": "3456789012345",
-    },
-  ];
+  );
+}
 
-  String _query = "";
+class Home extends StatefulWidget {
+  const Home(this.data, {super.key});
+  final Inventory data;
+  @override
+  State<Home> createState() => _HomeState();
+}
 
-  // ===== Helpers archive =====
-  bool _isArchived(Map<String, dynamic> p) =>
-      (p["categorie"]?.toString().toLowerCase() ?? "") == "archives";
-
-  void _archiveProduct(Map<String, dynamic> p) {
-    if (_isArchived(p)) return;
-    setState(() {
-      p["prevCategorie"] = p["categorie"];
-      p["categorie"] = "Archives";
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text("Archivé : ${p["nom"]} → Archives")),
-    );
-  }
-
-  void _unarchiveProduct(Map<String, dynamic> p) {
-    final prev = (p["prevCategorie"] ?? "").toString();
-    setState(() {
-      p["categorie"] = prev.isNotEmpty ? prev : "Non classé";
-      p.remove("prevCategorie");
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text("Désarchivé : ${p["nom"]} → ${p["categorie"]}")),
-    );
-  }
-
-  void _deleteProduct(Map<String, dynamic> p) {
-    setState(() => _produits.remove(p));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text("Supprimé : ${p["nom"]}")),
-    );
-  }
+class _HomeState extends State<Home> {
+  final scaffold = GlobalKey<ScaffoldState>();
+  Inventory get data => widget.data;
+  Section section = Section.products;
+  String? category;
+  int catalogKey = 0;
 
   @override
-  Widget build(BuildContext context) {
-    final bool showArchived = _current == AppSection.archives;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_titleForSection(_current)),
-        leading: Builder(
-          builder: (context) => IconButton(
-            icon: const Icon(Icons.menu),
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
-      ),
-      drawer: MenuLateral(
-        currentSection: _current,
-        onSelect: (section) {
-          setState(() => _current = section);
-        },
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child:
-            (_current == AppSection.inventaire || _current == AppSection.archives)
-                ? _buildInventaire(archived: showArchived)
-                : _buildPlaceholder(_titleForSection(_current)),
-      ),
-      floatingActionButton:
-          _current == AppSection.inventaire ? _fabInventaire(context) : null,
-    );
+  void initState() {
+    super.initState();
+    // Affiche les rappels dès qu'ils sont lus, sans retarder l'ouverture.
+    unawaited(loadRecalls());
   }
 
-  // -------- Inventaire / Archives UI --------
-  Widget _buildInventaire({required bool archived}) {
-    final q = _query.toLowerCase();
-
-    final filtered = _produits.where((p) {
-      final matchesArchive = _isArchived(p) == archived;
-      final matchesQuery =
-          p["nom"].toString().toLowerCase().contains(q) ||
-          (p["categorie"]?.toString().toLowerCase() ?? "").contains(q) ||
-          (p["marque"]?.toString().toLowerCase() ?? "").contains(q);
-      return matchesArchive && matchesQuery;
-    }).toList();
-
-    return Column(
-      children: [
-        TextField(
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search),
-            hintText: archived
-                ? 'Rechercher dans les archives…'
-                : 'Rechercher (nom, catégorie, marque)…',
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          ),
-          onChanged: (v) => setState(() => _query = v),
-        ),
-        const SizedBox(height: 16),
-        if (filtered.isEmpty)
-          const Expanded(
-            child: Center(child: Text("Aucun produit.")),
-          )
-        else
-          Expanded(
-            child: ListView.builder(
-              itemCount: filtered.length,
-              itemBuilder: (context, i) {
-                final p = filtered[i];
-                final stockBas = (p["quantite"] as int) <= 5;
-                final vente = (p["prixVente"] as num).toDouble();
-                final achat = (p["prixAchat"] as num).toDouble();
-                final marge = vente - achat;
-                final pct = achat == 0 ? 0 : (marge / achat) * 100;
-                final marque = (p["marque"] ?? '').toString();
-
-                return Dismissible(
-                  key: ValueKey(p),
-                  direction: DismissDirection.endToStart,
-                  background: Container(
-                    alignment: Alignment.centerRight,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.indigo.withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        Icon(Icons.tune, color: Colors.indigo),
-                        SizedBox(width: 8),
-                        Text(
-                          "Quantité",
-                          style: TextStyle(color: Colors.indigo),
-                        ),
-                      ],
-                    ),
-                  ),
-                  confirmDismiss: (dir) async {
-                    if (dir == DismissDirection.endToStart) {
-                      final newQty = await showModalBottomSheet<int>(
-                        context: context,
-                        isScrollControlled: true,
-                        shape: const RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.vertical(top: Radius.circular(20)),
-                        ),
-                        builder: (_) => QuantityEditSheet(
-                          initialQuantity: p["quantite"] as int,
-                        ),
-                      );
-                      if (newQty != null) {
-                        setState(() => p["quantite"] = newQty);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              "Quantité mise à jour : ${p["nom"]} → $newQty",
-                            ),
-                          ),
-                        );
-                      }
-                    }
-                    return false; // on ne supprime jamais la ligne
-                  },
-                  child: Card(
-                    elevation: 1.5,
-                    margin: const EdgeInsets.symmetric(vertical: 6),
-                    child: ListTile(
-                      title: Text(
-                        p["nom"],
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: Text(
-                        (marque.isNotEmpty ? "Marque : $marque\n" : "") +
-                            "Catégorie : ${p["categorie"]}\n"
-                            "Vente : ${vente.toStringAsFixed(2)} €  |  "
-                            "Achat : ${achat.toStringAsFixed(2)} €  |  "
-                            "Marge : +${marge.toStringAsFixed(2)} € (${pct.toStringAsFixed(0)}%)",
-                      ),
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            "Qté: ${p["quantite"]}",
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: stockBas ? Colors.red : Colors.black,
-                            ),
-                          ),
-                          if (stockBas)
-                            const Icon(Icons.warning,
-                                color: Colors.red, size: 18),
-                        ],
-                      ),
-                      onTap: () {
-                        showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
-                          shape: const RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.vertical(top: Radius.circular(20)),
-                          ),
-                          builder: (_) {
-                            return ProductDetailSheet(
-                              produit: p,
-                              onArchive: () => _archiveProduct(p),
-                              onUnarchive: () => _unarchiveProduct(p),
-                              onDelete: () async {
-                                final ok =
-                                    await showConfirmDeleteDialog(
-                                  context,
-                                  p["nom"].toString(),
-                                );
-                                if (ok) _deleteProduct(p);
-                              },
-                              onEdit: () async {
-                                final existingCats = _produits
-                                    .map((e) =>
-                                        e["categorie"]?.toString() ?? '')
-                                    .where((c) => c.isNotEmpty)
-                                    .toSet()
-                                  ..add("Archives");
-
-                                final updated =
-                                    await Navigator.push<Map<String, dynamic>>(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => EditProductScreen(
-                                      product: p,
-                                      initialCategories:
-                                          existingCats.toList()..sort(),
-                                    ),
-                                  ),
-                                );
-
-                                if (updated != null) {
-                                  setState(() {
-                                    final idx = _produits.indexOf(p);
-                                    if (idx != -1) {
-                                      _produits[idx] = updated;
-                                      if ((updated["categorie"]
-                                                      ?.toString()
-                                                      .toLowerCase() ??
-                                                  "") ==
-                                              "archives" &&
-                                          (p["prevCategorie"] == null ||
-                                              (p["prevCategorie"] as String)
-                                                  .isEmpty)) {
-                                        _produits[idx]["prevCategorie"] =
-                                            p["categorie"];
-                                      }
-                                    }
-                                  });
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text("Produit modifié"),
-                                    ),
-                                  );
-                                }
-                              },
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-      ],
-    );
-  }
-
-  // -------- FAB / ajout produits --------
-  Widget _fabInventaire(BuildContext context) {
-    return AddProductButton(
-      // 1) Ajout via code-barres
-      onScanBarcode: () async {
-        final code = await Navigator.push<String>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => const BarcodeScanScreen(),
-          ),
-        );
-
-        if (code == null || code.isEmpty) return;
-
-        // produit déjà présent ?
-        Map<String, dynamic>? existing;
-        for (final p in _produits) {
-          if ((p["codeBarre"] ?? "") == code) {
-            existing = p;
-            break;
-          }
-        }
-
-        // déjà en stock -> juste quantité via QuantityEditSheet
-        if (existing != null) {
-          final int currentQty = (existing["quantite"] as int?) ?? 0;
-
-          final newQty = await showModalBottomSheet<int>(
-            context: context,
-            isScrollControlled: true,
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            builder: (_) =>
-                QuantityEditSheet(initialQuantity: currentQty),
-          );
-
-          if (newQty != null && newQty != currentQty) {
-            setState(() {
-              existing!["quantite"] = newQty;
-            });
-
-            final diff = newQty - currentQty;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  "Quantité mise à jour pour ${existing["nom"]} "
-                  "(${diff >= 0 ? "+" : ""}$diff → $newQty)",
-                ),
-              ),
-            );
-          }
-          return;
-        }
-
-        // nouveau produit -> écran d'ajout pré-rempli
-        final existingCats = _produits
-            .map((p) => p["categorie"]?.toString() ?? '')
-            .where((c) => c.isNotEmpty)
-            .toSet()
-          ..add("Archives");
-
-        final result = await Navigator.push<Map<String, dynamic>>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => AddProductBarcodeScreen(
-              initialCategories: existingCats.toList()..sort(),
-              initialBarcode: code,
-            ),
-          ),
-        );
-
-        if (result == null) return;
-
-        // quantité via QuantityEditSheet
-        final newQty = await showModalBottomSheet<int>(
-          context: context,
-          isScrollControlled: true,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-          builder: (_) => const QuantityEditSheet(initialQuantity: 0),
-        );
-
-        result["quantite"] = (newQty != null && newQty > 0) ? newQty : 0;
-        setState(() => _produits.add(result));
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              "Produit ajouté : ${result["nom"]} (Qté: ${result["quantite"]})",
-            ),
-          ),
-        );
-      },
-
-      // 2) Scan visuel (stub)
-      onScanVisual: () => ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Scan visuel (à implémenter)…")),
-      ),
-
-      // 3) Ajout manuel
-      onAddManual: () async {
-        final existingCats = _produits
-            .map((p) => p["categorie"]?.toString() ?? '')
-            .where((c) => c.isNotEmpty)
-            .toSet()
-          ..add("Archives");
-
-        final result = await Navigator.push<Map<String, dynamic>>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => AddProductManualScreen(
-              initialCategories: existingCats.toList()..sort(),
-            ),
-          ),
-        );
-
-        if (result != null) {
-          setState(() => _produits.add(result));
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text("Produit ajouté : ${result["nom"]}")),
-          );
-        }
-      },
-    );
-  }
-
-  // -------- Placeholder autres onglets --------
-  Widget _buildPlaceholder(String title) {
-    return Center(
-      child: Text(
-        "$title\n(écran en cours de création)",
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
-      ),
-    );
-  }
-
-  String _titleForSection(AppSection s) {
-    switch (s) {
-      case AppSection.inventaire:
-        return "Inventaire";
-      case AppSection.facture:
-        return "Facture";
-      case AppSection.archives:
-        return "Archives";
-      case AppSection.logs:
-        return "Logs (Historique)";
-      case AppSection.statistiques:
-        return "Statistiques";
-      case AppSection.alertes:
-        return "Alertes (Stock bas)";
-      case AppSection.categories:
-        return "Catégories";
-      case AppSection.export:
-        return "Export";
-      case AppSection.parametres:
-        return "Paramètres";
-      case AppSection.compte:
-        return "Compte";
+  Future<void> loadRecalls() async {
+    try {
+      await catalogue.loadRecalls();
+      if (mounted) setState(() => recallRevision = -1);
+    } catch (e) {
+      debugPrint('Rappels indisponibles : $e');
     }
   }
+
+  List<int> recallIds = const [];
+  int recallRevision = -1;
+
+  /// Produits du stock visés par un rappel, recalculés si les fiches changent.
+  List<Product> get recalled {
+    if (recallRevision != data.structure) {
+      recallRevision = data.structure;
+      recallIds = [
+        for (final p in data.products.values)
+          if (!p.archived && catalogue.recall(p.code) != null) p.id,
+      ];
+    }
+    return [for (final id in recallIds) data.products[id]!];
+  }
+
+  void go(Section target, {String? filter}) {
+    FocusScope.of(context).unfocus();
+    scaffold.currentState?.closeDrawer();
+    setState(() {
+      section = target;
+      category = filter;
+      catalogKey++;
+    });
+  }
+
+  Future<void> run(Future<void> task, [String? message]) async {
+    try {
+      await task;
+      if (mounted && message != null) toast(context, message);
+    } catch (e) {
+      if (mounted) {
+        toast(
+          context,
+          e is FormatException
+              ? e.message
+              : 'Modification non enregistrée. Vérifie le stockage local.',
+        );
+      }
+    }
+  }
+
+  Future<void> edit({Product? p, String code = ''}) async {
+    final done = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ProductForm(data, product: p, barcode: code),
+    );
+    if (done == true && mounted) {
+      if (p == null) go(Section.products);
+      toast(context, p == null ? 'Produit ajouté' : 'Produit modifié');
+    }
+  }
+
+  Future<void> quantity(Product p) async {
+    final n = await showDialog<int>(
+      context: context,
+      builder: (_) => QuantityEditSheet(title: p.name, initial: p.qty),
+    );
+    if (mounted && n != null && p.qty != n) {
+      await run(
+        data.save(p.withStock(qty: n), previous: p),
+        'Quantité enregistrée',
+      );
+    }
+  }
+
+  /// Enchaîne les articles : le lecteur revient après chaque fiche,
+  /// jusqu'au bouton retour.
+  Future<void> scan() async {
+    var last = '';
+    while (true) {
+      if (!mounted) return;
+      final code = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(builder: (_) => BarcodeScanScreen(last: last)),
+      );
+      if (!mounted || code == null || code.isEmpty) return;
+      last = code;
+      final p = data.byCode(code);
+      if (p == null) {
+        await edit(code: code);
+      } else if (p.archived || catalogue.recall(code) != null) {
+        await detail(p);
+      } else {
+        await quantity(p);
+      }
+    }
+  }
+
+  void archive(Product p) => run(
+    data.save(p.withStock(archived: !p.archived), previous: p),
+    p.archived ? 'Produit désarchivé' : 'Produit archivé',
+  );
+  Future<void> remove(Product p) async {
+    if (await confirm(
+          context,
+          'Supprimer ce produit ?',
+          '« ${p.name} » sera supprimé définitivement de l’inventaire.',
+          'Supprimer',
+        ) &&
+        mounted) {
+      await run(data.remove(p), 'Produit supprimé');
+    }
+  }
+
+  Future<void> detail(Product p) async {
+    final result = await showDialog<ActionItem>(
+      context: context,
+      builder: (_) => ProductDetailSheet(p, data.threshold),
+    );
+    if (!mounted) return;
+    switch (result) {
+      case ActionItem.quantity:
+        await quantity(p);
+      case ActionItem.edit:
+        await edit(p: p);
+      case ActionItem.archive:
+        archive(p);
+      case ActionItem.delete:
+        await remove(p);
+      case null:
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: data,
+    builder: (context, _) {
+      final size = MediaQuery.sizeOf(context);
+      final width = size.width;
+      final drawer = width < 760;
+      final compact = width < 1160;
+      final small =
+          width < 630 || MediaQuery.textScalerOf(context).scale(14) > 18;
+      final pad = width < 550
+          ? 12.0
+          : compact
+          ? 20.0
+          : 32.0;
+      final sidebar = Sidebar(
+        current: section,
+        onSelect: go,
+        compact: compact && !drawer,
+        alerts: data.summary.low + data.summary.empty + recalled.length,
+      );
+      return Scaffold(
+        key: scaffold,
+        drawer: drawer ? Drawer(width: 244, child: sidebar) : null,
+        body: Row(
+          children: [
+            if (!drawer) sidebar,
+            Expanded(
+              child: SafeArea(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    pad,
+                    small || size.height < 855 ? 12 : 26,
+                    pad,
+                    small || size.height < 855 ? 12 : 22,
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          if (drawer)
+                            IconButton(
+                              icon: const Icon(LucideIcons.menu),
+                              tooltip: 'Menu',
+                              onPressed: () =>
+                                  scaffold.currentState?.openDrawer(),
+                            ),
+                          Expanded(
+                            child: Text(
+                              section.label,
+                              style: txt(small ? 22 : 30, bold),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (section == Section.products) ...[
+                            if (small) ...[
+                              IconButton(
+                                onPressed: scan,
+                                tooltip: 'Scanner',
+                                icon: const Icon(LucideIcons.scanBarcode),
+                              ),
+                              const SizedBox(width: 6),
+                              IconButton.filled(
+                                style: IconButton.styleFrom(
+                                  foregroundColor: white,
+                                  backgroundColor: blue,
+                                ),
+                                onPressed: edit,
+                                tooltip: 'Ajouter un produit',
+                                icon: const Icon(LucideIcons.plus),
+                              ),
+                            ] else ...[
+                              OutlinedButton.icon(
+                                onPressed: scan,
+                                icon: const Icon(
+                                  LucideIcons.scanBarcode,
+                                  size: 20,
+                                ),
+                                label: const Text('Scanner'),
+                              ),
+                              const SizedBox(width: 12),
+                              FilledButton.icon(
+                                onPressed: edit,
+                                icon: const Icon(LucideIcons.plus, size: 20),
+                                label: const Text('Ajouter un produit'),
+                              ),
+                            ],
+                          ],
+                        ],
+                      ),
+                      SizedBox(height: small || size.height < 855 ? 12 : 24),
+                      if (section == Section.alerts && recalled.isNotEmpty)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: size.height * .3,
+                          ),
+                          child: ListView(
+                            shrinkWrap: true,
+                            children: [
+                              for (final p in recalled)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: RecallNotice(
+                                    catalogue.recall(p.code)!,
+                                    product: p.name,
+                                    onTap: () => detail(p),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      Expanded(
+                        child: section.catalog
+                            ? Catalog(
+                                key: ValueKey(catalogKey),
+                                data: data,
+                                section: section,
+                                initialCategory: category,
+                                onValue: () => go(Section.stats),
+                                onOpen: detail,
+                                onQuantity: quantity,
+                                onEdit: (p) => edit(p: p),
+                                onAdjust: (p, d) => run(data.adjust(p.id, d)),
+                                onArchive: archive,
+                                onDelete: remove,
+                              )
+                            : Sections(
+                                data: data,
+                                section: section,
+                                onCategory: (c) =>
+                                    go(Section.products, filter: c),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
 }

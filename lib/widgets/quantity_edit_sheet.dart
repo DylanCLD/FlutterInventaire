@@ -1,121 +1,107 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../data/product.dart';
+import '../ui.dart';
 
 class QuantityEditSheet extends StatefulWidget {
-  final int initialQuantity;
-
   const QuantityEditSheet({
     super.key,
-    required this.initialQuantity,
+    required this.initial,
+    required this.title,
+    this.threshold = false,
   });
-
+  final int initial;
+  final String title;
+  final bool threshold;
   @override
   State<QuantityEditSheet> createState() => _QuantityEditSheetState();
 }
 
 class _QuantityEditSheetState extends State<QuantityEditSheet> {
-  late int _qty;
-
+  late final ctrl = TextEditingController(text: '${widget.initial}');
   @override
-  void initState() {
-    super.initState();
-    _qty = widget.initialQuantity;
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
   }
 
-  void _change(int delta) {
-    setState(() {
-      _qty = (_qty + delta).clamp(0, 999999);
-    });
+  void save() {
+    final n = int.tryParse(ctrl.text);
+    if (n != null) Navigator.pop(context, n);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 16,
-        bottom: 16 + bottomInset,
+  Widget build(BuildContext context) => Dialog(
+    insetPadding: const EdgeInsets.all(16),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PanelTitle(
+              widget.threshold ? 'Seuil d’alerte' : 'Modifier la quantité',
+            ),
+            Text(
+              widget.title,
+              style: txt(15, medium, muted),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 20),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(6),
+              ],
+              style: txt(28, bold),
+              textAlign: TextAlign.center,
+              onSubmitted: (_) => save(),
+              onTap: () => ctrl.selection = TextSelection(
+                baseOffset: 0,
+                extentOffset: ctrl.text.length,
+              ),
+              decoration: InputDecoration(
+                labelText: widget.threshold ? 'Seuil' : 'Quantité',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                for (final delta in [-10, -1, 1, 10])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                        ),
+                        onPressed: () =>
+                            ctrl.text = ((int.tryParse(ctrl.text) ?? 0) + delta)
+                                .clamp(0, maxQuantity)
+                                .toString(),
+                        child: Text('${delta > 0 ? '+' : ''}$delta'),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: ValueListenableBuilder(
+                valueListenable: ctrl,
+                builder: (ctx, v, _) => FilledButton(
+                  onPressed: v.text.isEmpty ? null : save,
+                  child: const Text('Enregistrer'),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            "Modifier la quantité",
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 12),
-
-          // Ligne des boutons quantité
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // -10
-              IconButton(
-                onPressed: () => _change(-10),
-                icon: const Text("-10",
-                    style:
-                        TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-              ),
-              const SizedBox(width: 4),
-
-              // -1
-              IconButton(
-                onPressed: () => _change(-1),
-                icon: const Icon(Icons.remove),
-              ),
-              const SizedBox(width: 16),
-
-              // valeur
-              Text(
-                '$_qty',
-                style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-
-              const SizedBox(width: 16),
-
-              // +1
-              IconButton(
-                onPressed: () => _change(1),
-                icon: const Icon(Icons.add),
-              ),
-              const SizedBox(width: 4),
-
-              // +10
-              IconButton(
-                onPressed: () => _change(10),
-                icon: const Text("+10",
-                    style:
-                        TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text("Fermer"),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop<int>(context, _qty),
-                  child: const Text("Enregistrer"),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+    ),
+  );
 }

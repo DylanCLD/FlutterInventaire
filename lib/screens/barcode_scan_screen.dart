@@ -1,87 +1,140 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import '../ui.dart';
 
-/// Écran plein qui ouvre la caméra et renvoie le code-barres scanné.
-/// On pop() avec un String si un code est détecté.
 class BarcodeScanScreen extends StatefulWidget {
-  const BarcodeScanScreen({super.key});
+  const BarcodeScanScreen({super.key, this.last = ''});
 
+  /// Code lu juste avant : ignoré tant que l'article reste devant la caméra.
+  final String last;
   @override
   State<BarcodeScanScreen> createState() => _BarcodeScanScreenState();
 }
 
 class _BarcodeScanScreenState extends State<BarcodeScanScreen> {
-  bool _isDone = false; // pour éviter plusieurs pops
+  final manual = TextEditingController();
+  bool done = false;
+  DateTime lastSeen = DateTime.now();
+  bool useCamera = true;
+  @override
+  void dispose() {
+    manual.dispose();
+    super.dispose();
+  }
+
+  void detected(String? raw) {
+    if (widget.last.isNotEmpty && raw?.trim() == widget.last) {
+      final now = DateTime.now();
+      final stillThere = now.difference(lastSeen).inMilliseconds < 2500;
+      lastSeen = now;
+      if (stillThere) return;
+    }
+    finish(raw);
+  }
+
+  void finish(String? raw) {
+    final code = raw?.trim() ?? '';
+    if (done ||
+        code.isEmpty ||
+        !mounted ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    done = true;
+    SystemSound.play(SystemSoundType.click);
+    Navigator.pop(context, code);
+  }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text("Scanner un code-barres"),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.pop(context),
-          )
-        ],
-      ),
-      body: Stack(
-        children: [
-          // Caméra + détection
-          MobileScanner(
-            onDetect: (capture) {
-              if (_isDone) return;
-              if (capture.barcodes.isEmpty) return;
-
-              final barcode = capture.barcodes.first;
-              final value = barcode.rawValue;
-
-              if (value == null || value.isEmpty) return;
-
-              _isDone = true;
-              Navigator.pop(context, value); // on renvoie la valeur scannée
-            },
-          ),
-
-          // Petit overlay au milieu pour viser
-          Align(
-            alignment: Alignment.center,
-            child: Container(
-              width: 260,
-              height: 160,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: Colors.white.withOpacity(0.9),
-                  width: 2,
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Scanner un code-barres')),
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (useCamera &&
+                    MediaQuery.viewInsetsOf(context).bottom == 0) ...[
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: radius(16),
+                      child: Container(
+                        width: double.infinity,
+                        color: ink,
+                        child: MobileScanner(
+                          onDetect: (capture) {
+                            if (capture.barcodes.isNotEmpty) {
+                              detected(capture.barcodes.first.rawValue);
+                            }
+                          },
+                          errorBuilder: (ctx, err) => Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Text(
+                                'Caméra indisponible. Saisis le code ci-dessous.',
+                                style: txt(16, medium, white),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
+                          overlayBuilder: (ctx, b) => Center(
+                            child: FractionallySizedBox(
+                              widthFactor: .78,
+                              heightFactor: .4,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  borderRadius: radius(16),
+                                  border: Border.all(width: 2, color: white),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                Row(
+                  // Garde le focus du champ quand la caméra disparaît.
+                  key: const ValueKey('saisie'),
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: manual,
+                        onSubmitted: finish,
+                        onTap: () => setState(() => useCamera = false),
+                        decoration: const InputDecoration(
+                          labelText: 'Code-barres',
+                          prefixIcon: Icon(LucideIcons.barcode),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    FilledButton(
+                      onPressed: () => finish(manual.text),
+                      child: const Text('Valider'),
+                    ),
+                  ],
                 ),
-                color: Colors.black.withOpacity(0.1),
-              ),
+                if (!useCamera)
+                  TextButton(
+                    onPressed: () {
+                      FocusScope.of(context).unfocus();
+                      setState(() => useCamera = true);
+                    },
+                    child: const Text('Réactiver la caméra'),
+                  ),
+              ],
             ),
           ),
-
-          // Texte d'aide
-          Positioned(
-            bottom: 32,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.6),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  "Place le code-barres dans le cadre",
-                  style: TextStyle(color: Colors.white),
-                ),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
-    );
-  }
+    ),
+  );
 }
